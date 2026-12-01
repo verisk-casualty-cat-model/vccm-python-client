@@ -1,4 +1,4 @@
-# README VCCM 1.2.0 #
+# README VCCM 1.3.0 #
 
 ### What is this repository for? ###
 
@@ -194,3 +194,23 @@ Examples in `examples/events/`:
 | `eg_15_import_template.py` | download the CSV template |
 | `eg_16_import_errors.py` | download the error CSV and import log of an import |
 | `eg_17_bulk_export_csv.py` | export a folder of events to CSV |
+
+### Entity-Policy loss export ###
+
+The `entity_policy` projection gives one row per portfolio row (entity x policy layer), with the portfolio's
+columns attached. Request it as a loss export on an already simulated activity:
+
+```python
+export = client.activity().export_entity_policy(source_activity_id, wait=True, name="entity-policy-export")
+report = client.activity().report(export.activityId)
+for filename, content in report.files():
+    ...
+```
+
+* Stochastic source activity: `yelt` export (simulated year x event x portfolio row), files in `export/yelt_entity_policy/`.
+* Deterministic source activity (including loss by accident year): `aal` export (event x portfolio row), files in
+  `export/entity_policy/`. Loss by accident year adds `AccidentYear`; this is decided server-side.
+* The source activity must have been simulated on VCCM 1.3.0 or later; older activities are not supported.
+* Any other activity mode raises `ValueError`.
+
+Example: `examples/activity/eg_08_entity_policy_export.py`.

@@ -111,6 +111,7 @@ class OutputProjection(Enum):
     POLICY = "policy"
     LOB = "lob"
     ENTITY = "entity"
+    ENTITY_POLICY = "entity_policy"
     INDUSTRY = "industry"
     JURISDICTION = "jurisdiction"
     NAMED_PERIL = "named_peril"

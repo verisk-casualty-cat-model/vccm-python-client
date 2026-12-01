@@ -9,10 +9,37 @@ import requests
 
 from api_call.arium.api.request import get_content, get_redirect_content
 from api_call.arium.model.activity import ActivityList, Activity, ActivitySubmitRequest, ActivityStatus, \
-    ActivityType, Report
+    ActivityType, ActivityMode, ActivityPayloadModel, OutputExportType, OutputItem, OutputItemParameters, \
+    OutputProjection, Report
 from config.get_logger import get_logger
 
 logger = get_logger(__name__)
+
+
+def entity_policy_output(mode: "ActivityMode | str") -> OutputItem:
+    """
+    Build the loss-export output item for the Entity-Policy breakdown.
+
+    Stochastic activities use exportType ``yelt``; deterministic activities (including loss by
+    accident year) use ``aal``. Raises ValueError for any other mode.
+    """
+    try:
+        mode = ActivityMode(mode)
+    except ValueError:
+        raise ValueError(
+            f"Entity-Policy export is not supported for mode {mode!r}; "
+            "expected 'stochastic' or 'deterministic'"
+        ) from None
+    if mode not in (ActivityMode.STOCHASTIC, ActivityMode.DETERMINISTIC):
+        raise ValueError(
+            f"Entity-Policy export is not supported for mode {mode.value!r}; "
+            "expected 'stochastic' or 'deterministic'"
+        )
+    export_type = OutputExportType.YELT if mode == ActivityMode.STOCHASTIC else OutputExportType.AAL
+    return OutputItem(
+        exportType=export_type,
+        parameters=OutputItemParameters(projections=[OutputProjection.ENTITY_POLICY]),
+    )
 
 
 class Order(Enum):
@@ -120,6 +147,30 @@ class ActivityClient:
                     elapsed = datetime.now() - startTime
                     elapsed_str = str(elapsed).split(".", 1)[0]  # HH:MM:SS
                     get_logger().info(f"Activity status: {activity_status}, time elapsed: {elapsed_str}. Sleeping for 15 seconds.")
+
+    def export_entity_policy(self, activity_id: str, wait: bool = False, timeout_minutes: int = 60,
+                             name: Optional[str] = None) -> Activity:
+        """
+        Submit an Entity-Policy loss export for a finished (simulated) activity.
+
+        One row per portfolio row (entity x policy layer) with the portfolio's columns attached.
+        Stochastic activities export a ``yelt`` (simulated year x event x portfolio row); deterministic
+        activities, including loss by accident year, export an ``aal`` (event x portfolio row).
+        Files land in the export folder of the new activity's report, e.g.
+        ``export/yelt_entity_policy/<name>_yelt_entity_policy_000.csv`` (stochastic) or
+        ``export/entity_policy/<name>_entity_policy_000.csv`` (deterministic).
+
+        Raises ValueError if the source activity's mode is not stochastic or deterministic.
+        """
+        source = self.get(activity_id=activity_id)
+        output_item = entity_policy_output(source.mode)
+        request = ActivitySubmitRequest(
+            activityType=ActivityType.LOSS_EXPORT,
+            mode=ActivityMode(source.mode),
+            payload=ActivityPayloadModel(references=[activity_id], output=[output_item]),
+            name=name,
+        )
+        return self.submit(request, wait=wait, timeout_minutes=timeout_minutes)
 
     def get(self, activity_id: str) -> Activity:
         endpoint = f"/{{tenant}}/activity/{activity_id}"
